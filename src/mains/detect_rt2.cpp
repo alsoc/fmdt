@@ -199,6 +199,9 @@ int main(int argc, char** argv) {
         fprintf(stderr,
                 "  --log-hexa          Print float values in hexadecimal in the logs                              \n");
         fprintf(stderr,
+                "  --log-trk-end       Write the tracks table only once, in the log of the last frame (instead of \n"
+                "                      in every frame log: required for long runs, compatible with fmdt-log-parser)\n");
+        fprintf(stderr,
                 "  --vid-out-path      Path to video file or to an images sequence to write the output        [%s]\n",
                 def_p_vid_out_path ? def_p_vid_out_path : "NULL");
         fprintf(stderr,
@@ -309,6 +312,7 @@ int main(int argc, char** argv) {
     const int p_trk_no_dir = args_find(argc, argv, "--trk-no-dir");
     const char* p_log_path = args_find_char(argc, argv, "--log-path,--out-stats", def_p_log_path);
     const int p_log_hexa = args_find(argc, argv, "--log-hexa");
+    const int p_log_trk_end = args_find(argc, argv, "--log-trk-end");
     const char* p_vid_out_path = args_find_char(argc, argv, "--vid-out-path", def_p_vid_out_path);
     const int p_vid_out_play = args_find(argc, argv, "--vid-out-play");
 #ifdef FMDT_OPENCV_LINK
@@ -388,6 +392,7 @@ int main(int argc, char** argv) {
     printf("#  * trk-roi-path     = %s\n", p_trk_roi_path);
     printf("#  * log-path         = %s\n", p_log_path);
     printf("#  * log-hexa         = %d\n", p_log_hexa);
+    printf("#  * log-trk-end      = %d\n", p_log_trk_end);
     printf("#  * vid-out-path     = %s\n", p_vid_out_path);
     printf("#  * vid-out-play     = %d\n", p_vid_out_play);
 #ifdef FMDT_OPENCV_LINK
@@ -523,7 +528,8 @@ int main(int argc, char** argv) {
     Logger_kNN log_kNN(p_log_path ? p_log_path : "", p_vid_in_start, p_cca_roi_max2, p_log_hexa);
     Logger_motion log_motion(p_log_path ? p_log_path : "", p_vid_in_start, p_log_hexa);
     log_motion.set_custom_name("Logger_motio");
-    Logger_tracks log_track(p_log_path ? p_log_path : "", p_vid_in_start, tracking.get_data(), p_log_hexa);
+    Logger_tracks log_track(p_log_path ? p_log_path : "", p_vid_in_start, tracking.get_data(), p_log_hexa,
+                            p_log_trk_end);
     log_track.set_custom_name("Logger_trk");
     std::unique_ptr<Logger_frame> log_frame;
     if (p_ccl_fra_path)
@@ -1007,6 +1013,7 @@ int main(int argc, char** argv) {
         tracking_tracks_RoIs_id_write(f, tracking.get_data()->tracks);
         fclose(f);
     }
+    log_track.write_last(); // `--log-trk-end`
     tracking_tracks_write(stdout, tracking.get_data()->tracks);
 
     unsigned n_stars = 0, n_meteors = 0, n_noise = 0;

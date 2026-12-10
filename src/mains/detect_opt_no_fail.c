@@ -174,6 +174,9 @@ int main(int argc, char** argv) {
         fprintf(stderr,
                 "  --log-hexa          Print float values in hexadecimal in the logs                              \n");
         fprintf(stderr,
+                "  --log-trk-end       Write the tracks table only once, in the log of the last frame (instead of \n"
+                "                      in every frame log: required for long runs, compatible with fmdt-log-parser)\n");
+        fprintf(stderr,
                 "  --vid-out-path      Path to video file or to an images sequence to write the output        [%s]\n",
                 def_p_vid_out_path ? def_p_vid_out_path : "NULL");
         fprintf(stderr,
@@ -259,6 +262,7 @@ int main(int argc, char** argv) {
     const char* p_trk_roi_path = args_find_char(argc, argv, "--trk-roi-path", def_p_trk_roi_path);
     const char* p_log_path = args_find_char(argc, argv, "--log-path,--out-stats", def_p_log_path);
     const int p_log_hexa = args_find(argc, argv, "--log-hexa");
+    const int p_log_trk_end = args_find(argc, argv, "--log-trk-end");
     const char* p_vid_out_path = args_find_char(argc, argv, "--vid-out-path", def_p_vid_out_path);
     const int p_vid_out_play = args_find(argc, argv, "--vid-out-play");
 #ifdef FMDT_OPENCV_LINK
@@ -328,6 +332,7 @@ int main(int argc, char** argv) {
     printf("#  * trk-roi-path     = %s\n", p_trk_roi_path);
     printf("#  * log-path         = %s\n", p_log_path);
     printf("#  * log-hexa         = %d\n", p_log_hexa);
+    printf("#  * log-trk-end      = %d\n", p_log_trk_end);
     printf("#  * vid-out-path     = %s\n", p_vid_out_path);
     printf("#  * vid-out-play     = %d\n", p_vid_out_play);
 #ifdef FMDT_OPENCV_LINK
@@ -473,7 +478,10 @@ int main(int argc, char** argv) {
     unsigned n_frames = 0, n_stars = 0, n_meteors = 0, n_noise = 0;
     int cur_fra;
     TIME_POINT(start_compute);
+    int last_fra = -1; // last processed frame (used by `--log-trk-end`)
+    char last_log_filename[1024] = "";
     while ((cur_fra = video_reader_get_frame(video, I, NULL)) != -1) {
+        last_fra = cur_fra;
         fprintf(stderr, "(II) Frame n°%4d", cur_fra);
 
         motion_t motion_est1, motion_est2; // motion_est is initialized at 0 by default in C
@@ -563,11 +571,12 @@ int main(int argc, char** argv) {
                     motion_write(f, &motion_est1, &motion_est2, p_log_hexa);
                 }
             }
-            if (cur_fra > p_vid_in_start) {
+            if (cur_fra > p_vid_in_start && !p_log_trk_end) {
                 fprintf(f, "#\n");
                 tracking_tracks_write_full(f, tracking_data->tracks, p_log_hexa);
             }
             fclose(f);
+            snprintf(last_log_filename, sizeof(last_log_filename), "%s", filename);
         }
 
         // display the result to the screen or write it into a video file
@@ -601,6 +610,18 @@ int main(int argc, char** argv) {
     }
     TIME_POINT(stop_compute);
     fprintf(stderr, "\n");
+
+    // `--log-trk-end`: append the final tracks table to the log of the last frame (read by fmdt-log-parser)
+    if (p_log_path && p_log_trk_end && last_fra > p_vid_in_start && last_log_filename[0]) {
+        FILE* f = fopen(last_log_filename, "a");
+        if (f == NULL) {
+            fprintf(stderr, "(EE) error while opening '%s'\n", last_log_filename);
+            exit(1);
+        }
+        fprintf(f, "#\n");
+        tracking_tracks_write_full(f, tracking_data->tracks, p_log_hexa);
+        fclose(f);
+    }
 
     if (p_trk_roi_path) {
         FILE* f = fopen(p_trk_roi_path, "w");

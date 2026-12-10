@@ -86,6 +86,8 @@ The following table summarizes the available parameters:
 +-----------------------+---------+----------------------------------------------------+
 | ``--log-hexa``        | BOOLEAN | See :numref:`detect_log-hexa`.                     |
 +-----------------------+---------+----------------------------------------------------+
+| ``--log-trk-end``     | BOOLEAN | See :numref:`detect_log-trk-end`.                  |
++-----------------------+---------+----------------------------------------------------+
 | ``--vid-out-path``    | STRING  | See :numref:`detect_vid-out-path`.                 |
 +-----------------------+---------+----------------------------------------------------+
 | ``--vid-out-play``    | BOOLEAN | See :numref:`detect_vid-out-play`.                 |
@@ -827,6 +829,23 @@ Most of the columns of this table have been described in the
 Print 32-bit float values in hexadecimal in the logs (to be combined with the
 :ref:`detect_log-path` option). Required to have the best possible comparison
 when running the regression tests.
+
+.. _detect_log-trk-end:
+
+``--log-trk-end``
+-----------------
+
+   :Type: BOOLEAN
+   :Example: ``--log-trk-end``
+
+By default, the log of each frame (see the :ref:`detect_log-path` option) ends
+with the table of all the tracks known at this frame. As this table grows with
+the number of tracks, the size of the logs grows quadratically with the length of
+the video sequence, which is not affordable for long sequences (for instance a
+whole night of real-time detection). With ``--log-trk-end``, the tracks table is
+written only once, at the end of the processing, in the log of the last frame.
+This is enough for ``fmdt-log-parser``, which reads the tracks from the last frame
+log: its outputs are identical with and without this option.
 
 .. _detect_vid-out-path:
 
