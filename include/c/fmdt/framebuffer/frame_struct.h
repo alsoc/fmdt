@@ -38,4 +38,5 @@ typedef struct {
     size_t frame_width; /*!< Frame width */
     enum pixfmt_e frame_pixfmt; /*!< Pixel format for writers */
     enum video_codec_e codec_type; /*!< Codec for writers */
+    size_t margin; /*!< Number of frames added before and after each meteor in the extracted sequences */
 } frame_extractor_t;

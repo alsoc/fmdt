@@ -79,6 +79,7 @@ int main(int argc, char** argv) {
     char* def_p_vid_out_codec = NULL;
     char* def_p_vid_out_opt = NULL;
     char* def_p_vid_ext_path = NULL;
+    int def_p_vid_ext_margin = 0;
 
     // help
     if (args_find(argc, argv, "--help,-h")) {
@@ -225,6 +226,9 @@ int main(int argc, char** argv) {
                 "  --vid-ext-path      Path to video files or to image sequences to extract each meteor       [%s]\n",
                 def_p_vid_ext_path ? def_p_vid_ext_path : "NULL");
         fprintf(stderr,
+                "  --vid-ext-margin    Number of frames added before and after each extracted meteor          [%d]\n",
+                def_p_vid_ext_margin);
+        fprintf(stderr,
                 "  --rt-stats          Display runtime statistics (executed tasks report)                         \n");
         fprintf(stderr,
                 "  --rt-prb-path       Path of the output probe vales, only required for benchmarking purpose [%s]\n",
@@ -326,6 +330,7 @@ int main(int argc, char** argv) {
     const char* p_vid_out_opt = args_find_char(argc, argv, "--vid-out-opt", def_p_vid_out_opt);
     const int p_vid_out_color = args_find(argc, argv, "--vid-out-color");
     const char* p_vid_ext_path     = args_find_char(argc, argv, "--vid-ext-path", def_p_vid_ext_path);
+    const int p_vid_ext_margin     = args_find_int_min(argc, argv, "--vid-ext-margin", def_p_vid_ext_margin, 0);
     const int p_task_stats = args_find(argc, argv, "--rt-stats,--task-stats");
     const char* p_out_probes = args_find_char(argc, argv, "--rt-prb-path,--out-probes", def_p_out_probes);
 #ifdef FMDT_ENABLE_PIPELINE
@@ -401,6 +406,7 @@ int main(int argc, char** argv) {
     printf("#  * vid-out-opt      = %s\n", p_vid_out_opt);
     printf("#  * vid-out-color    = %d\n", p_vid_out_color);
     printf("#  * vid-ext-path     = %s\n", p_vid_ext_path);
+    printf("#  * vid-ext-margin   = %d\n", p_vid_ext_margin);
     printf("#  * rt-stats         = %d\n", p_task_stats);
     printf("#  * rt-prb-path      = %s\n", p_out_probes);
 #ifdef FMDT_ENABLE_PIPELINE
@@ -529,7 +535,9 @@ int main(int argc, char** argv) {
     std::unique_ptr<Image_compute> image_compute;
     std::unique_ptr<Framebuffer> framebuffer;
     if (p_vid_out_play || p_vid_out_path || p_vid_ext_path) {
-        const size_t size      = MAX(p_trk_star_min, p_trk_meteor_min + p_trk_meteor_max);
+        // `--vid-ext-margin` frames more are needed to start the meteor sequences before the meteors
+        const size_t size      = MAX(p_trk_star_min, p_trk_meteor_min + p_trk_meteor_max) +
+                                 (p_vid_ext_path ? (size_t)p_vid_ext_margin : 0);
         const size_t height    = i1 - i0 + 1;
         const size_t width     = j1 - j0 + 1;
         const size_t n_threads = 1;
@@ -543,7 +551,8 @@ int main(int argc, char** argv) {
             framebuffer->register_write(p_vid_out_path, 0, n_threads, video_str_to_enum(p_vid_in_dec), p_vid_out_dbg,
                                         p_vid_out_codec, p_vid_out_opt);
         if (p_vid_ext_path)
-            framebuffer->register_extractor(p_vid_ext_path, 15, n_threads, video_str_to_enum(p_vid_in_dec), tracking);
+            framebuffer->register_extractor(p_vid_ext_path, 15, n_threads, video_str_to_enum(p_vid_in_dec), tracking,
+                                            (size_t)p_vid_ext_margin);
         if (p_vid_out_frameid)
             framebuffer->register_draw_frame_id();
         if (p_vid_out_legend)

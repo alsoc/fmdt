@@ -94,11 +94,13 @@ void frame_write_action_register(framebuffer_data_t* framebuffer, const char* pa
  * @param n_threads The number of threads to use for ffmpeg.
  * @param frame_pixfmt The output pixel format.
  * @param codec The output codec.
+ * @param margin Number of frames added before and after each meteor.
  * @return A pointer to the allocated frame extractor.
  */
 frame_extractor_t* frame_extractor_alloc_init(const char* path, const size_t n_writers, const size_t frame_height,
                                               const size_t frame_width, const size_t n_threads,
-                                              const enum pixfmt_e frame_pixfmt, const enum video_codec_e codec);
+                                              const enum pixfmt_e frame_pixfmt, const enum video_codec_e codec,
+                                              const size_t margin);
 
 /**
  * Free a previously allocated frame extractor.
@@ -125,7 +127,9 @@ void frame_extract(frame_t* frame, frame_extractor_t* frame_extractor, const vec
  * @param n_threads The number of threads to use for ffmpeg.
  * @param codec The codec used by ffmpeg.
  * @param tracking_data A pointer to the tracking data.
+ * @param margin Number of frames added before and after each meteor (0 = only the frames of the meteor). The frame
+ *               buffer must be at least `margin` frames longer than the classification delay of the tracks.
  */
 void frame_extract_action_register(framebuffer_data_t* framebuffer, const char* path, const size_t n_writers,
                                    const size_t n_threads, const enum video_codec_e codec,
-                                   const tracking_data_t* tracking_data);
+                                   const tracking_data_t* tracking_data, const size_t margin);

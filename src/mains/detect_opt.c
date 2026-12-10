@@ -55,6 +55,7 @@ int main(int argc, char** argv) {
     char* def_p_vid_out_codec = NULL;
     char* def_p_vid_out_opt = NULL;
     char* def_p_vid_ext_path = NULL;
+    int def_p_vid_ext_margin = 0;
 
     // help
     if (args_find(argc, argv, "--help,-h")) {
@@ -202,6 +203,9 @@ int main(int argc, char** argv) {
                 "  --vid-ext-path      Path to video files or to image sequences to extract each meteor       [%s]\n",
                 def_p_vid_ext_path ? def_p_vid_ext_path : "NULL");
         fprintf(stderr,
+                "  --vid-ext-margin    Number of frames added before and after each extracted meteor          [%d]\n",
+                def_p_vid_ext_margin);
+        fprintf(stderr,
                 "  --help, -h          This help                                                                  \n");
         fprintf(stderr,
                 "  --version, -v       Print the version                                                          \n");
@@ -276,6 +280,7 @@ int main(int argc, char** argv) {
     const char* p_vid_out_opt = args_find_char(argc, argv, "--vid-out-opt", def_p_vid_out_opt);
     const int p_vid_out_color = args_find(argc, argv, "--vid-out-color");
     const char* p_vid_ext_path     = args_find_char(argc, argv, "--vid-ext-path", def_p_vid_ext_path);
+    const int p_vid_ext_margin     = args_find_int_min(argc, argv, "--vid-ext-margin", def_p_vid_ext_margin, 0);
 
     // heading display
     printf("#  ---------------------\n");
@@ -341,6 +346,7 @@ int main(int argc, char** argv) {
     printf("#  * vid-out-opt      = %s\n", p_vid_out_opt);
     printf("#  * vid-out-color    = %d\n", p_vid_out_color);
     printf("#  * vid-ext-path     = %s\n", p_vid_ext_path);
+    printf("#  * vid-ext-margin   = %d\n", p_vid_ext_margin);
     printf("#\n");
 
     // arguments checking
@@ -395,7 +401,11 @@ int main(int argc, char** argv) {
     framebuffer_data_t* framebuffer = NULL;
     video_reader_t* video_color = NULL;
     if (p_vid_out_path || p_vid_out_play || p_vid_ext_path) {
-        framebuffer = framebuffer_alloc_init(MAX(p_trk_star_min, p_trk_meteor_min + p_trk_meteor_max), (i1 - i0) + 1,
+        // the frame buffer delays the output frames: the tracks are known (and classified) before their frames are
+        // written; `--vid-ext-margin` frames more are needed to start the meteor sequences before the meteors
+        const size_t fb_size = MAX(p_trk_star_min, p_trk_meteor_min + p_trk_meteor_max) +
+                               (p_vid_ext_path ? (size_t)p_vid_ext_margin : 0);
+        framebuffer = framebuffer_alloc_init(fb_size, (i1 - i0) + 1,
                                              (j1 - j0) + 1, p_vid_in_skip, PIXFMT_RGB24, p_cca_roi_max2);
         if(p_vid_out_color)
             video_color = video_reader_alloc_init(p_vid_in_path, p_vid_in_start, p_vid_in_stop, p_vid_in_skip,
@@ -455,7 +465,7 @@ int main(int argc, char** argv) {
                                         p_vid_out_codec, p_vid_out_opt);
         if (p_vid_ext_path)
             frame_extract_action_register(framebuffer, p_vid_ext_path, 15, n_threads, VCDC_FFMPEG_IO,
-                                          tracking_data);
+                                          tracking_data, (size_t)p_vid_ext_margin);
         if (p_vid_out_frameid)
             frame_draw_id_action_register(framebuffer);
         if (p_vid_out_legend)

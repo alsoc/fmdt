@@ -34,7 +34,7 @@ class Framebuffer : public spu::module::Stateful {
                         const enum video_codec_e codec_type, const bool ffmpeg_debug, const char* ffmpeg_out_codec,
                         const char* ffmpeg_out_extra_opts);
     void register_extractor(const char* path, const size_t n_writers, const size_t n_threads,
-                            const enum video_codec_e codec, Tracking& tracking);
+                            const enum video_codec_e codec, Tracking& tracking, const size_t margin = 0);
     void register_draw_frame_id();
     void register_draw_legend(const bool* draw_validation);
     void register_draw_boxes(Tracking& tracking, const int* draw_id);

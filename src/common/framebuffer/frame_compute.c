@@ -173,7 +173,8 @@ void frame_write_action_register(framebuffer_data_t* framebuffer, const char* pa
 
 frame_extractor_t* frame_extractor_alloc_init(const char* path, const size_t n_writers, const size_t frame_height,
                                               const size_t frame_width, const size_t n_threads,
-                                              const enum pixfmt_e frame_pixfmt, const enum video_codec_e codec)
+                                              const enum pixfmt_e frame_pixfmt, const enum video_codec_e codec,
+                                              const size_t margin)
 {
     frame_extractor_t* fe = (frame_extractor_t*)malloc(sizeof(frame_extractor_t));
     fe->n_writers  = n_writers;
@@ -194,6 +195,7 @@ frame_extractor_t* frame_extractor_alloc_init(const char* path, const size_t n_w
     fe->frame_width  = frame_width;
     fe->frame_pixfmt = frame_pixfmt;
     fe->codec_type   = codec;
+    fe->margin       = margin;
 
     return fe;
 }
@@ -220,65 +222,71 @@ static inline int _find_frame_extractor(frame_extractor_t* frame_extractor, size
 }
 
 void frame_extract(frame_t* frame, frame_extractor_t* frame_extractor, const vec_track_t tracks) {
+    const long long margin = (long long)frame_extractor->margin;
+    const long long fid = (long long)frame->id;
     const size_t n_tracks = vector_size(tracks);
     for (size_t i = 0; i < n_tracks; i++) {
         const uint32_t track_id = tracks[i].id;
+        if (!track_id)
+            continue;
 
-        if (track_id && tracks[i].obj_type == OBJ_METEOR && (tracks[i].end.frame >= frame->id && tracks[i].begin.frame <= frame->id)) {
+        // extracted window: the meteor frames plus `margin` frames before and after
+        const long long first = (long long)tracks[i].begin.frame - margin;
+        const long long last = (long long)tracks[i].end.frame + margin;
+        const int is_meteor = tracks[i].obj_type == OBJ_METEOR;
+        int fe_id = _find_frame_extractor(frame_extractor, track_id);
 
-            if (frame->id == tracks[i].begin.frame) { // new meteor
+        if (fe_id < 0) { // no sequence yet for this track
+            if (!is_meteor || fid < first || fid > last)
+                continue;
 
-                // find an available writer or ignore
-                int fe_id = _find_frame_extractor(frame_extractor, 0);
-                if(fe_id < 0)
-                    continue;
+            // new meteor: find an available writer or ignore
+            fe_id = _find_frame_extractor(frame_extractor, 0);
+            if (fe_id < 0)
+                continue;
 
-                const size_t path_len = frame_extractor->path_len;
-                char path_formatted1[path_len];
-                char path_formatted2[path_len];
+            const size_t path_len = frame_extractor->path_len;
+            char path_formatted1[path_len];
+            char path_formatted2[path_len];
 
-                // Format meteor id placeholder
-                char mid[11];
-                snprintf(mid, 11, "%ld", frame_extractor->n_meteors++);
-                tools_str_format_placeholder(path_formatted1, path_len, frame_extractor->path, "{mid}", mid);
+            // Format meteor id placeholder
+            char mid[11];
+            snprintf(mid, 11, "%ld", frame_extractor->n_meteors++);
+            tools_str_format_placeholder(path_formatted1, path_len, frame_extractor->path, "{mid}", mid);
 
-                // Format track id placeholder
-                char tid[11];
-                snprintf(tid, 11, "%04d", track_id);
-                tools_str_format_placeholder(path_formatted2, path_len, path_formatted1, "{tid}", tid);
+            // Format track id placeholder
+            char tid[11];
+            snprintf(tid, 11, "%04d", track_id);
+            tools_str_format_placeholder(path_formatted2, path_len, path_formatted1, "{tid}", tid);
 
-                // Format frame id placeholder
-                tools_str_format_placeholder(path_formatted1, path_len, path_formatted2, "{fid}", "%04d");
+            // Format frame id placeholder
+            tools_str_format_placeholder(path_formatted1, path_len, path_formatted2, "{fid}", "%04d");
 
-                frame_extractor->track_ids[fe_id] = track_id;
-                frame_extractor->writers[fe_id] = video_writer_alloc_init(path_formatted1, frame->id,
-                                                                          frame_extractor->n_threads,
-                                                                          frame_extractor->frame_height,
-                                                                          frame_extractor->frame_width,
-                                                                          frame_extractor->frame_pixfmt,
-                                                                          frame_extractor->codec_type,
-                                                                          0, 0, NULL, NULL);
-
-                // write the frame
-                video_writer_save_frame(frame_extractor->writers[fe_id], (const uint8_t**)image_color_get_pixels_2d(frame->img));
-            } else {
-                // find the allocated writer or ignore
-                int fe_id = _find_frame_extractor(frame_extractor, track_id);
-                if(fe_id < 0)
-                    continue;
-
-                // write the frame
-                video_writer_save_frame(frame_extractor->writers[fe_id], (const uint8_t**)image_color_get_pixels_2d(frame->img));
-
-                // Last frame of the track : free the writter
-                if (frame->id == tracks[i].end.frame) {
-                    video_writer_free(frame_extractor->writers[fe_id]);
-                    frame_extractor->writers[fe_id] = NULL;
-                    frame_extractor->track_ids[fe_id] = 0;
-                }
-            }
+            frame_extractor->track_ids[fe_id] = track_id;
+            frame_extractor->writers[fe_id] = video_writer_alloc_init(path_formatted1, frame->id,
+                                                                      frame_extractor->n_threads,
+                                                                      frame_extractor->frame_height,
+                                                                      frame_extractor->frame_width,
+                                                                      frame_extractor->frame_pixfmt,
+                                                                      frame_extractor->codec_type,
+                                                                      0, 0, NULL, NULL);
+        } else if (!is_meteor) {
+            // the track is no longer a meteor (e.g. reclassified as noise): close its sequence
+            video_writer_free(frame_extractor->writers[fe_id]);
+            frame_extractor->writers[fe_id] = NULL;
+            frame_extractor->track_ids[fe_id] = 0;
+            continue;
         }
 
+        // write the frame
+        video_writer_save_frame(frame_extractor->writers[fe_id], (const uint8_t**)image_color_get_pixels_2d(frame->img));
+
+        // last frame of the window: free the writer
+        if (fid >= last) {
+            video_writer_free(frame_extractor->writers[fe_id]);
+            frame_extractor->writers[fe_id] = NULL;
+            frame_extractor->track_ids[fe_id] = 0;
+        }
     }
 }
 
@@ -292,11 +300,11 @@ static void _frame_extract_action_free(void* args[]) {
 
 void frame_extract_action_register(framebuffer_data_t* framebuffer, const char* path, const size_t n_writers,
                                    const size_t n_threads, const enum video_codec_e codec,
-                                   const tracking_data_t* tracking_data) {
+                                   const tracking_data_t* tracking_data, const size_t margin) {
 
     frame_extractor_t* extractor = frame_extractor_alloc_init(path, n_writers,
                                                               framebuffer->frame_height, framebuffer->frame_width,
-                                                              n_threads, PIXFMT_RGB24, codec);
+                                                              n_threads, PIXFMT_RGB24, codec, margin);
     if(!extractor) return;
 
     framebuffer_action_t* action = framebuffer_action_alloc(2);

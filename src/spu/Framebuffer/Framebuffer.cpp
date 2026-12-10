@@ -61,8 +61,8 @@ void Framebuffer::register_write(const char* path, const size_t start, const siz
 }
 
 void Framebuffer::register_extractor(const char* path, const size_t n_writers, const size_t n_threads,
-                                     const enum video_codec_e codec, Tracking& tracking) {
-    frame_extract_action_register(this->framebuffer, path, n_writers, n_threads, codec, tracking.get_data());
+                                     const enum video_codec_e codec, Tracking& tracking, const size_t margin) {
+    frame_extract_action_register(this->framebuffer, path, n_writers, n_threads, codec, tracking.get_data(), margin);
 }
 
 void Framebuffer::register_draw_frame_id() { frame_draw_id_action_register(this->framebuffer); }

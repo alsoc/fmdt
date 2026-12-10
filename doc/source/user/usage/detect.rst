@@ -110,6 +110,8 @@ The following table summarizes the available parameters:
 +-----------------------+---------+----------------------------------------------------+
 | ``--vid-ext-path``    | STRING  | See :numref:`detect_vid-ext-path`.                 |
 +-----------------------+---------+----------------------------------------------------+
+| ``--vid-ext-margin``  | INTEGER | See :numref:`detect_vid-ext-margin`.               |
++-----------------------+---------+----------------------------------------------------+
 
 .. _detect_stdout:
 
@@ -994,3 +996,20 @@ The following placeholders can be used once to format the path of each meteor:
 - ``{mid}``: The meteor id,
 - ``{tid}``: The track id,
 - ``{fid}``: The frame id (mandatory for output a sequence of images).
+
+.. _detect_vid-ext-margin:
+
+``--vid-ext-margin``
+--------------------
+
+   :Type: INTEGER
+   :Default: ``0``
+   :Example: ``--vid-ext-margin 15``
+
+Number of frames added before and after each meteor extracted with the
+:ref:`detect_vid-ext-path` option. With ``0``, a sequence contains only the
+frames where the meteor is tracked. The frames before a meteor are available
+because the frame buffer delays the output: its size is increased by the margin
+(about 7 MB per frame for a 1920x1200 RGB frame). If a meteor is too close to the
+beginning of the video sequence, its extracted sequence simply starts at the first
+available frame.
