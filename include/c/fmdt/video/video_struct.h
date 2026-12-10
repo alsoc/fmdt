@@ -15,6 +15,12 @@ enum video_codec_e { VCDC_FFMPEG_IO = 0, /*!< Library calling the `ffmpeg` execu
                                               system pipes. */
                      VCDC_VCODECS_IO, /*!< Library based on `AVCodec` library calls. It should be faster than
                                            `VCDC_FFMPEG_IO`. */
+                     VCDC_RAW_STREAM, /*!< Uncompressed 8-bit grayscale frames read from a file, a named pipe (FIFO)
+                                           or the standard input (path = "-"). The stream starts with a 16-byte
+                                           header: the "FMDTRAW1" magic followed by the width and the height as
+                                           little-endian 32-bit unsigned integers. Each frame is then
+                                           `width * height` bytes (row-major). Input only: video writers fall back
+                                           on `VCDC_FFMPEG_IO`. */
 };
 
 /**
@@ -58,7 +64,8 @@ typedef struct {
 
 /**
  * Convert a string into an `video_codec_e` enum value
- * @param str String that can be "FFMPEG-IO" or "VCODECS-IO" (if the code has been linked with vcodecs-io library)
+ * @param str String that can be "FFMPEG-IO", "RAW-STREAM" or "VCODECS-IO" (if the code has been linked with vcodecs-io
+ *            library)
  * @return Corresponding enum value.
  */
 enum video_codec_e video_str_to_enum(const char* str);

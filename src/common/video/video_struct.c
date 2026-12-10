@@ -7,6 +7,8 @@
 enum video_codec_e video_str_to_enum(const char* str) {
     if (strcmp(str, "FFMPEG-IO") == 0) {
         return VCDC_FFMPEG_IO;
+    } else if (strcmp(str, "RAW-STREAM") == 0) {
+        return VCDC_RAW_STREAM;
     } else if (strcmp(str, "VCODECS-IO") == 0) {
 #ifdef FMDT_USE_VCODECS_IO
         return VCDC_VCODECS_IO;

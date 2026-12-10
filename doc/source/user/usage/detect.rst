@@ -240,6 +240,22 @@ set to ``0``, ``ffmpeg`` chooses the number of threads automatically.
 Select the input video decoder interface. ``FFMPEG-IO`` is based on the cmd line
 ``ffmpeg`` executable to exchange decoded frames over a system pipe.
 ``VCODECS-IO`` directly call the ``libav``.
+``RAW-STREAM`` reads uncompressed 8-bit grayscale frames from a file, a named
+pipe (FIFO) or the standard input (``--vid-in-path -``), without ``ffmpeg``. It is
+designed to feed |FMDT| in real-time from an acquisition program. The stream starts
+with a 16-byte header: the ``FMDTRAW1`` magic string followed by the width and the
+height of the frames (little-endian 32-bit unsigned integers). Then each frame is
+``width * height`` bytes (row-major order). For instance, a video file can be
+converted on the fly:
+
+.. code-block:: bash
+
+   (printf 'FMDTRAW1'; printf '\x80\x07\x00\x00\xb0\x04\x00\x00'; \
+    ffmpeg -v error -i video.mp4 -f rawvideo -pix_fmt gray -) | \
+   ./bin/fmdt-detect --vid-in-dec RAW-STREAM --vid-in-path -
+
+(here for a 1920x1200 video). ``--vid-in-buff``, ``--vid-in-loop`` and
+``--vid-out-color`` are not supported with ``RAW-STREAM``.
 
 .. note:: ``VCODECS-IO`` works only if |FMDT| has been compiled with the CMake
           ``-DFMDT_USE_VCIO=ON`` option (see :numref:`user_installation_cmake`).

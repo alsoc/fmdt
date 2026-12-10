@@ -514,6 +514,141 @@ void video_reader_vcio_free(video_reader_t* video) {
 // ----------------------------------------------------------------------------
 // ----------------------------------------------------------------------------
 
+
+// ------------------------------------------------------------------------------------------------------------------ //
+// RAW-STREAM reader: uncompressed gray8 frames from a file, a FIFO or stdin (see `VCDC_RAW_STREAM` in video_struct.h)
+// ------------------------------------------------------------------------------------------------------------------ //
+
+#define RAW_STREAM_MAGIC "FMDTRAW1"
+#define RAW_STREAM_HEADER_SIZE 16
+
+typedef struct {
+    FILE* file; /*!< Input stream. */
+    int is_stdin; /*!< Boolean: 1 if `file` is the standard input (and must not be closed). */
+    uint32_t width; /*!< Frame width (in pixels). */
+    uint32_t height; /*!< Frame height (in pixels). */
+    uint8_t* skip_buf; /*!< Temporary frame used to skip frames. */
+} video_metadata_raw_t;
+
+static uint32_t _read_u32_le(const uint8_t* b) {
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+
+static int _video_reader_raw_read_one(video_metadata_raw_t* metadata, uint8_t** img) {
+    for (uint32_t l = 0; l < metadata->height; l++) {
+        uint8_t* dst = img ? img[l] : metadata->skip_buf;
+        if (fread(dst, 1, metadata->width, metadata->file) != metadata->width) {
+            if (ferror(metadata->file))
+                fprintf(stderr, "(EE) RAW-STREAM: read error.\n");
+            else if (l != 0)
+                fprintf(stderr, "(WW) RAW-STREAM: truncated last frame (end of stream).\n");
+            return 0;
+        }
+    }
+    return 1;
+}
+
+video_reader_t* video_reader_raw_alloc_init(const char* path, const size_t start, const size_t end, const size_t skip,
+                                            const int bufferize, const enum pixfmt_e pixfmt, int* i0, int* i1,
+                                            int* j0, int* j1) {
+    assert(!end || start <= end);
+    if (pixfmt != PIXFMT_GRAY8) {
+        fprintf(stderr, "(EE) RAW-STREAM: only grayscale output is supported (do not use '--vid-out-color').\n");
+        exit(1);
+    }
+    if (bufferize) {
+        fprintf(stderr, "(EE) RAW-STREAM: '--vid-in-buff' is not supported.\n");
+        exit(1);
+    }
+
+    video_reader_t* video = (video_reader_t*)malloc(sizeof(video_reader_t));
+    video_metadata_raw_t* metadata = (video_metadata_raw_t*)malloc(sizeof(video_metadata_raw_t));
+    if (!video || !metadata) {
+        fprintf(stderr, "(EE) can't allocate video structure\n");
+        exit(1);
+    }
+    snprintf(video->path, sizeof(video->path), "%s", path);
+    video->codec_type = VCDC_RAW_STREAM;
+    video->metadata = (void*)metadata;
+
+    metadata->is_stdin = !strcmp(path, "-");
+    // note: opening a FIFO blocks until the producer opens it for writing
+    metadata->file = metadata->is_stdin ? stdin : fopen(path, "rb");
+    if (!metadata->file) {
+        fprintf(stderr, "(EE) RAW-STREAM: can't open '%s'.\n", path);
+        exit(1);
+    }
+    // large stdio buffer: a full HD gray8 frame is ~2.3 MB
+    setvbuf(metadata->file, NULL, _IOFBF, 1 << 22);
+
+    uint8_t header[RAW_STREAM_HEADER_SIZE];
+    if (fread(header, 1, RAW_STREAM_HEADER_SIZE, metadata->file) != RAW_STREAM_HEADER_SIZE ||
+        memcmp(header, RAW_STREAM_MAGIC, 8) != 0) {
+        fprintf(stderr, "(EE) RAW-STREAM: '%s' does not start with a valid '" RAW_STREAM_MAGIC "' header.\n", path);
+        exit(1);
+    }
+    metadata->width = _read_u32_le(header + 8);
+    metadata->height = _read_u32_le(header + 12);
+    if (!metadata->width || !metadata->height || metadata->width > 65536 || metadata->height > 65536) {
+        fprintf(stderr, "(EE) RAW-STREAM: invalid frame size (%u x %u).\n", metadata->width, metadata->height);
+        exit(1);
+    }
+    metadata->skip_buf = (uint8_t*)malloc(metadata->width);
+
+    video->frame_start = start;
+    video->frame_end = end;
+    video->frame_skip = skip;
+    video->frame_current = 0;
+    video->fra_buffer = NULL;
+    video->fra_count = 0;
+    video->cur_loop = 1;
+    video->loop_size = 1;
+
+    // drop the frames before `start`
+    for (size_t f = 0; f < start; f++)
+        if (!_video_reader_raw_read_one(metadata, NULL))
+            break;
+
+    *i0 = 0;
+    *j0 = 0;
+    *i1 = (int)metadata->height - 1;
+    *j1 = (int)metadata->width - 1;
+
+    return video;
+}
+
+int video_reader_raw_get_frame(video_reader_t* video, uint8_t** img_gray8) {
+    assert(video->codec_type == VCDC_RAW_STREAM);
+    video_metadata_raw_t* metadata = (video_metadata_raw_t*)video->metadata;
+    if (video->loop_size > 1 && video->frame_current == 0)
+        fprintf(stderr, "(WW) RAW-STREAM: '--vid-in-loop' is ignored.\n");
+
+    if (video->frame_current) // skip frames between two returned frames
+        for (size_t s = 0; s < video->frame_skip; s++)
+            if (!_video_reader_raw_read_one(metadata, NULL))
+                return -1;
+
+    // frame id in the input stream, consistent with the FFMPEG-IO reader
+    size_t fra_id = video->frame_start + video->frame_current * (1 + video->frame_skip);
+    if (video->frame_end && fra_id > video->frame_end)
+        return -1;
+    if (!_video_reader_raw_read_one(metadata, img_gray8))
+        return -1;
+    video->frame_current++;
+    video->fra_count++;
+    return (int)fra_id;
+}
+
+void video_reader_raw_free(video_reader_t* video) {
+    assert(video->codec_type == VCDC_RAW_STREAM);
+    video_metadata_raw_t* metadata = (video_metadata_raw_t*)video->metadata;
+    if (!metadata->is_stdin)
+        fclose(metadata->file);
+    free(metadata->skip_buf);
+    free(metadata);
+    free(video);
+}
+
 video_reader_t* video_reader_alloc_init(const char* path, const size_t start, const size_t end, const size_t skip,
                                         const int bufferize, const size_t n_ffmpeg_threads,
                                         const enum video_codec_e codec_type, const enum video_codec_hwaccel_e hwaccel,
@@ -547,6 +682,9 @@ video_reader_t* video_reader_alloc_init(const char* path, const size_t start, co
             exit(-1);
 #endif
         }
+        case VCDC_RAW_STREAM: {
+            return video_reader_raw_alloc_init(path, start, end, skip, bufferize, pixfmt, i0, i1, j0, j1);
+        }
         default: {
             fprintf(stderr, "(EE) This should never happen.\n");
             exit(-1);
@@ -573,6 +711,18 @@ int video_reader_get_frame(video_reader_t* video, uint8_t** img_gray8, uint8_t**
             fprintf(stderr, "(EE) Link with the vcodecs-io library is required.\n");
             exit(-1);
 #endif
+        }
+        case VCDC_RAW_STREAM: {
+            if (img_gray8 == NULL) {
+                fprintf(stderr, "(EE) RAW-STREAM: 'img_gray8' cannot be NULL\n");
+                exit(1);
+            }
+            int r = video_reader_raw_get_frame(video, img_gray8);
+            if (r != -1 && img_rgb24) // gray8 to rgb24 replication
+                for (int l = 0; l < (int)((video_metadata_raw_t*)video->metadata)->height; l++)
+                    for (int c = 0; c < (int)((video_metadata_raw_t*)video->metadata)->width; c++)
+                        img_rgb24[l][3 * c + 0] = img_rgb24[l][3 * c + 1] = img_rgb24[l][3 * c + 2] = img_gray8[l][c];
+            return r;
         }
         default: {
             fprintf(stderr, "(EE) This should never happen.\n");
@@ -601,6 +751,10 @@ void video_reader_free(video_reader_t* video) {
             exit(-1);
 #endif
         }
+        case VCDC_RAW_STREAM: {
+            video_reader_raw_free(video);
+            break;
+        }
         default: {
             fprintf(stderr, "(EE) This should never happen.\n");
             exit(-1);
@@ -613,7 +767,8 @@ video_writer_t* video_writer_alloc_init(const char* path, const size_t start, co
                                         const enum video_codec_e codec_type, const int win_play,
                                         const uint8_t ffmpeg_debug, const char* ffmpeg_out_codec,
                                         const char* ffmpeg_out_extra_opts) {
-    switch (codec_type) {
+    // RAW-STREAM is an input-only format: write output videos with FFMPEG-IO
+    switch (codec_type == VCDC_RAW_STREAM ? VCDC_FFMPEG_IO : codec_type) {
         case VCDC_FFMPEG_IO: {
 #ifdef FMDT_USE_FFMPEG_IO
             return video_writer_ffio_alloc_init(path, start, n_ffmpeg_threads, img_height, img_width, pixfmt, win_play,
