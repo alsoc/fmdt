@@ -61,7 +61,9 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Mo
 # -----------------------------------------------------------------------------
 include(GetGitRevisionDescription)
 get_git_head_revision(GIT_REFSPEC GIT_SHA1)
-git_describe(GIT_VERSION "--tags" "--abbrev=8")
+# only the version tags ('vX.Y.Z') are considered: any other tag (like a
+# mission tag put on the same commit) would break the version parsing below
+git_describe(GIT_VERSION "--tags" "--abbrev=8" "--match" "v[0-9]*")
 
 if(GIT_VERSION MATCHES "NOTFOUND")
 	set(GIT_VERSION "")
